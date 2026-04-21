@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <title>Muziek Bingo Leunen</title>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+  <style>
+    body { font-family: Arial; text-align: center; background: radial-gradient(circle, #2b0a3d, #000); color: white; overflow:hidden; }
+    #grid { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-top:20px; }
+    .cell { background:#222; padding:15px; border-radius:10px; cursor:pointer; font-size:12px; }
+    .checked { background:#00c853 !important; text-decoration:line-through; }
+    .free { background:#ff9800 !important; font-weight:bold; }
+    button { padding:10px 20px; margin:5px; background:#ff9800; border:none; border-radius:5px; }
+    #bigWinner { position:fixed; top:0; left:0; width:100%; height:100%; display:none; justify-content:center; align-items:center; font-size:60px; font-weight:bold; background:rgba(0,0,0,0.85); z-index:999; }
+  </style>
+</head>
+<body>
+
+<h1>🎵 Muziek Bingo 🎵</h1>
+
+<div id="login">
+  <input id="name" placeholder="Naam">
+  <button onclick="startGame()">Start</button>
+</div>
+
+<div id="game" style="display:none;">
+  <h2 id="playerName"></h2>
+  <div id="grid"></div>
+  <div id="status"></div>
+</div>
+
+<div id="host" style="display:none;">
+  <h2>🎤 HOST SCHERM</h2>
+  <button onclick="setRound(1)">Ronde 1 (1 rij)</button>
+  <button onclick="setRound(2)">Ronde 2 (2 rijen)</button>
+  <button onclick="setRound(3)">Ronde 3 (volle kaart)</button>
+  <h1 id="roundText"></h1>
+  <ul id="list"></ul>
+</div>
+
+<div id="bigWinner"></div>
+<audio id="bingoSound" src="https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3"></audio>
+
+<script>
+var firebaseConfig = {
+  apiKey: "AIzaSyAfD7qkrAFM9sWQXCD7ktzpSJap20tjJxs",
+  authDomain: "kermis-bingo.firebaseapp.com",
+  databaseURL: "https://kermis-bingo-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "kermis-bingo",
+  storageBucket: "kermis-bingo.firebasestorage.app",
+  messagingSenderId: "924472256719",
+  appId: "1:924472256719:web:da8505e864670a3bd7afba"
+};
+firebase.initializeApp(firebaseConfig);
+var db = firebase.database();
+
+let currentRound = 1;
+
+let hasWon = {
+  1: false,
+  2: false,
+  3: false
+};
+
+function setRound(r){
+  currentRound = r;
+  db.ref("settings/round").set(r);
+}
+
+// luister naar ronde (voor spelers)
+db.ref("settings/round").on("value", snap=>{
+  currentRound = snap.val() || 1;
+  document.getElementById("roundText") && (document.getElementById("roundText").innerText = "Ronde: " + currentRound);
+});
+
+const songs = Array.from({length:25},(_,i)=>"Song "+(i+1));
+let player="";
+let marked=Array(25).fill(false);
+
+function shuffle(a){return a.sort(()=>Math.random()-0.5);}
+
+function startGame(){
+  player=document.getElementById("name").value;
+  if(!player) return alert("Naam invullen");
+  document.getElementById("login").style.display="none";
+  document.getElementById("game").style.display="block";
+  document.getElementById("playerName").innerText=player;
+  generateCard();
+}
+
+function generateCard(){
+  const grid=document.getElementById("grid");
+  grid.innerHTML="";
+  const card=shuffle([...songs]).slice(0,24);
+  card.splice(12,0,"FREE");
+  marked=Array(25).fill(false);
+  marked[12]=true;
+
+  card.forEach((song,i)=>{
+    const div=document.createElement("div");
+    div.className="cell";
+    div.innerText=song;
+    if(i===12) div.classList.add("free","checked");
+
+    div.onclick=()=>{
+      if(i===12) return;
+      marked[i]=!marked[i];
+      div.classList.toggle("checked");
+      checkBingo();
+    };
+    grid.appendChild(div);
+  });
+}
+
+function checkBingo(){
+  const lines=[[0,1,2,3,4],[5,6,7,8,9],[10,11,12,13,14],[15,16,17,18,19],[20,21,22,23,24],[0,5,10,15,20],[1,6,11,16,21],[2,7,12,17,22],[3,8,13,18,23],[4,9,14,19,24],[0,6,12,18,24],[4,8,12,16,20]];
+
+  let completed = 0;
+  lines.forEach(l=>{
+    if(l.every(i=>marked[i])) completed++;
+  });
+
+  let bingo=false;
+
+  if(currentRound===1 && completed>=1) bingo=true;
+  if(currentRound===2 && completed>=2) bingo=true;
+  if(currentRound===3 && marked.every(v=>v)) bingo=true;
+
+if(bingo && !hasWon[currentRound]){
+  hasWon[currentRound] = true;
+  db.ref("bingo").push({name:player,round:currentRound});
+}
+}
+
+if(window.location.search.includes("host")){
+  document.getElementById("login").style.display="none";
+  document.getElementById("host").style.display="block";
+
+  db.ref("bingo").on("child_added", snap=>{
+    const data=snap.val();
+    const li=document.createElement("li");
+    li.innerText=data.name+" - ronde "+data.round;
+    document.getElementById("list").appendChild(li);
+    showBigWinner(data.name+" (ronde "+data.round+")");
+  });
+}
+
+function showBigWinner(text){
+  const div=document.getElementById("bigWinner");
+  div.innerText=text+" BINGO!";
+  div.style.display="flex";
+  document.getElementById("bingoSound").play();
+  launchConfetti();
+  setTimeout(()=>{div.style.display="none";},5000);
+}
+
+function launchConfetti(){
+  for(let i=0;i<100;i++){
+    let c=document.createElement("div");
+    c.style.position="fixed";
+    c.style.width="10px";
+    c.style.height="10px";
+    c.style.background="hsl("+Math.random()*360+",100%,50%)";
+    c.style.top="0px";
+    c.style.left=Math.random()*window.innerWidth+"px";
+    document.body.appendChild(c);
+    let fall=setInterval(()=>{
+      c.style.top=(c.offsetTop+5)+"px";
+      if(c.offsetTop>window.innerHeight){c.remove();clearInterval(fall);} 
+    },20);
+  }
+}
+</script>
+
+</body>
+</html>
